@@ -169,6 +169,10 @@ nav.tabs button.on{background:var(--sun);color:var(--deep)}
 .zoomer .zb button{flex:1;height:50px;border:0;border-radius:12px;background:#333;color:#fff;font-size:20px;font-weight:700}
 .toast{position:fixed;left:50%;top:14px;transform:translate(-50%,-160px);z-index:50;background:var(--ink);color:#fff;font-weight:700;padding:12px 18px;border-radius:99px;transition:transform .3s;max-width:92vw;text-align:center}
 .toast.on{transform:translate(-50%,0)}
+.stamping{text-align:center;padding:18px 0 8px}.stamping h3{margin:14px 0 6px}
+.spin{width:54px;height:54px;margin:0 auto;border-radius:50%;border:6px solid var(--line);border-top-color:var(--sun2);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
 .loading{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:var(--deep);color:#fff;font-weight:700}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 </style>
@@ -401,11 +405,28 @@ const JSQR = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';
 const $ = s => document.querySelector(s);
 const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ic = (n, cls) => '<svg class="ico' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#i-' + n + '"/></svg>';
-const call = (fn, ...args) => fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn, args }) })
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const call1 = (fn, args) => fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn, args }) })
   .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+/* 붐벼서 밀리면(busy) 알아서 다시 시도. 읽기 요청은 연결이 끊겨도 한 번 더 시도 */
+const READS = { getConfig: 1, getState: 1, login: 1 };
+async function call(fn, ...args) {
+  for (let i = 0; ; i++) {
+    let r;
+    try { r = await call1(fn, args); }
+    catch (e) { if (READS[fn] && i < 2) { await wait(800); continue; } throw e; }
+    if (r && r.busy && i < 3) { await wait(700 + Math.random() * 900); continue; }
+    return r;
+  }
+}
 const store = {
   get() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } },
   set(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch (e) {} }
+};
+/* 행사 정보·내 도장 기록을 휴대폰에 저장해 두고 다음에 열 때 바로 보여 줌 (서버 값은 뒤에서 받아 바꿈) */
+const memo = {
+  get(k) { try { return JSON.parse(localStorage.getItem('festa2026_' + k) || 'null'); } catch (e) { return null; } },
+  set(k, v) { try { v ? localStorage.setItem('festa2026_' + k, JSON.stringify(v)) : localStorage.removeItem('festa2026_' + k); } catch (e) {} }
 };
 
 let cfg = null, st = null, pendingToken = new URLSearchParams(location.search).get('b') || '';
@@ -434,24 +455,44 @@ $('#ov').onclick = e => { if (e.target === $('#ov')) closeDlg(); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#ov').classList.contains('hide')) closeDlg(); });
 
 /* ---------- 시작 ---------- */
-call('getConfig').then(c => {
-  cfg = c;
+function applyCfg(c) {
+  cfg = c; memo.set('cfg', c);
   const dt = (c.date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const days = ['일', '월', '화', '수', '목', '금', '토'];
   const dstr = dt ? dt[1] + '. ' + Number(dt[2]) + '. ' + Number(dt[3]) + '.(' + days[new Date(+dt[1], +dt[2] - 1, +dt[3]).getDay()] + ')' : '';
   const tstr = c.start + ' ~ ' + c.end;
   $('#wDate').textContent = dstr; $('#wTime').textContent = tstr; $('#iDate').textContent = dstr; $('#iTime').textContent = tstr;
   if (c.purgeDate) $('#purge').textContent = c.purgeDate + '까지 보관 후 파기';
+}
+function boot() {
   const saved = store.get();
-  if (!saved) { $('#loading').classList.add('hide'); return screen('sWelcome'); }
-  return call('getState', saved).then(r => {
-    $('#loading').classList.add('hide');
-    if (r.ok) enter(r.state); else { store.set(''); screen('sWelcome'); }
+  const cCfg = memo.get('cfg'), cSt = memo.get('state');
+  let shown = false;
+  // 1) 저장해 둔 값이 있으면 바로 화면을 띄움
+  if (cCfg) {
+    applyCfg(cCfg); shown = true; $('#loading').classList.add('hide');
+    if (saved && cSt && cSt.phone === saved) enter(cSt); else if (!saved) screen('sWelcome');
+    else shown = false; // 번호만 있고 기록이 없으면 서버를 기다림
+  }
+  // 2) 서버에서 최신 값을 받아 바꿈
+  call('getConfig').then(c => {
+    applyCfg(c);
+    if (!saved) { $('#loading').classList.add('hide'); if (!shown) screen('sWelcome'); else if (st) renderAll(); return; }
+    return call('getState', saved).then(r => {
+      $('#loading').classList.add('hide');
+      if (r.ok) { if (st) { st = r.state; renderAll(); } else enter(r.state); }
+      else if (r.notFound) { store.set(''); memo.set('state', null); st = null; screen('sWelcome'); }
+    });
+  }).catch(e => {
+    console.error(e);
+    if (shown) toast('연결이 불안정해요. 잠시 후 다시 시도해 주세요.');
+    else $('#loading').textContent = '불러오지 못했어요. 새로고침해 주세요.';
   });
-}).catch(e => { $('#loading').textContent = '불러오지 못했어요. 새로고침해 주세요.'; console.error(e); });
+}
+setTimeout(boot, 0); // 아래쪽 변수까지 모두 준비된 뒤 시작
 
 function enter(state) {
-  st = state; store.set(st.phone);
+  st = state; store.set(st.phone); memo.set('state', st);
   screen('sApp'); renderAll(); tab(pendingToken ? 'tStamp' : curTab);
   if (pendingToken) { const t = pendingToken; pendingToken = ''; doStamp(t, 'QR'); }
 }
@@ -480,7 +521,7 @@ $('#fBack').onsubmit = e => {
     if (r.ok) { curTab = 'tStamp'; enter(r.state); } else $('#eBack').textContent = r.msg;
   }).catch(err => { $('#bBack').disabled = false; oops(err); });
 };
-$('#bOut').onclick = () => { store.set(''); st = null; screen('sWelcome'); };
+$('#bOut').onclick = () => { store.set(''); memo.set('state', null); st = null; screen('sWelcome'); };
 
 /* ---------- 탭 ---------- */
 const TITLES = { tInfo: '안내 · 지도', tBooth: '부스 목록', tStamp: '스탬프 투어' };
@@ -495,7 +536,7 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => tab(b.d
 
 /* ---------- 그리기 ---------- */
 function visited() { const v = {}; st.stamps.forEach(r => { v[r.id] = r; }); return v; }
-function renderAll() { renderStamp(); renderInfo(); renderBooths(); }
+function renderAll() { if (st) memo.set('state', st); renderStamp(); renderInfo(); renderBooths(); }
 const kindTag = b => '<span class="kt' + (b.kind === '전시' ? ' x' : '') + '">' + esc(b.kind) + '</span>';
 function boothRow(b, v, showWhere) {
   return '<button type="button" class="row' + (b.id === hlId ? ' hl' : '') + '" data-id="' + esc(b.id) + '" id="r_' + esc(b.id) + '">' +
@@ -585,18 +626,29 @@ $('#bCode').onclick = () => dlg('<h3>코드 입력</h3><p>부스에 적힌 <b>4�
 });
 
 function doStamp(key, method) {
-  toast('도장 찍는 중...');
+  const before = st.stamps.length;
+  dlg('<div class="stamping"><div class="spin" aria-hidden="true"></div><h3>도장 찍는 중...</h3><p class="muted">사람이 많으면 몇 초 걸릴 수 있어요. 창을 닫지 말고 기다려 주세요.</p></div>');
   call('stamp', st.phone, key, method).then(r => {
     if (r.state) { st = r.state; renderAll(); }
-    if (r.notFound) { store.set(''); screen('sWelcome'); toast(r.msg); return; }
-    $('#toast').classList.remove('on');
+    if (r.notFound) { store.set(''); memo.set('state', null); st = null; screen('sWelcome'); toast(r.msg); return; }
     if (!r.ok) {
       if (r.dup) return result('dup', r.booth, '');
-      return toast(r.msg);
+      closeDlg(); return toast(r.msg);
     }
     if (navigator.vibrate) try { navigator.vibrate(90); } catch (e) {}
     result(r.letter ? 'letter' : 'visit', r.booth, r.letter, r.newPrizes);
-  }).catch(oops);
+  }).catch(e => {
+    // 연결이 끊겼을 때: 실제로는 찍혔는지 서버에 다시 물어봄
+    console.error(e);
+    call('getState', st.phone).then(r => {
+      if (r.ok && r.state.stamps.length > before) {
+        st = r.state; renderAll();
+        const last = st.stamps[st.stamps.length - 1];
+        const b = cfg.booths.find(x => x.id === last.id) || { id: last.id, kind: last.kind, club: last.club, loc: last.loc, topic: '' };
+        result(last.letter ? 'letter' : 'visit', b, last.letter, []);
+      } else { closeDlg(); toast('연결이 불안정해요. 다시 찍어 주세요.'); }
+    }).catch(err => { closeDlg(); oops(err); });
+  });
 }
 
 const RAYS = '<svg class="rays" viewBox="0 0 170 170" aria-hidden="true"><g stroke="currentColor" stroke-width="7" stroke-linecap="round"><path d="M85 4v14M85 152v14M4 85h14M152 85h14M27 27l10 10M133 133l10 10M27 143l10-10M133 37l10-10"/></g></svg>';
