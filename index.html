@@ -73,7 +73,7 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(-
 nav.tabs{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:520px;z-index:8;background:#fff;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
 nav.tabs button{border:0;background:transparent;border-radius:14px;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:13px;font-weight:700;color:var(--muted)}
 nav.tabs button.on{background:var(--sun);color:var(--deep)}
-.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.seg{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:12px 0}
 .seg button,.filters button{min-height:46px;border:1.5px solid var(--line);border-radius:12px;background:#f5f7fc;font-weight:700;font-size:15px;color:var(--ink)}
 .seg button.on,.filters button.on{background:var(--sun);border-color:var(--sun2);color:var(--deep)}
 .filters{display:flex;gap:8px;margin-bottom:12px}
@@ -81,8 +81,11 @@ nav.tabs button.on{background:var(--sun);color:var(--deep)}
 .when{display:flex;align-items:center;gap:16px;font-weight:700;font-size:15px;flex-wrap:wrap}
 .when span{display:flex;align-items:center;gap:6px}
 .warn{display:flex;align-items:center;justify-content:center;gap:8px;background:#ffe5e3;color:#b72222;border-radius:12px;padding:12px;font-weight:700;margin-top:12px}
-.mapbox{width:100%;border:0;padding:0;border-radius:16px;overflow:hidden;background:#dfe5f7;min-height:170px;display:block;position:relative}
+.mapbox{scroll-margin-top:76px;width:100%;border:0;padding:0;border-radius:16px;overflow:hidden;background:#dfe5f7;min-height:170px;display:block;position:relative}
 .mapbox img{display:block;width:100%;height:auto}
+.mapwrap{position:relative}
+.pin{position:absolute;border:4px solid var(--red);border-radius:8px;background:rgba(229,55,42,.2);box-shadow:0 0 0 3px #fff;pointer-events:none;animation:pin 1.1s ease-in-out infinite}
+@keyframes pin{0%,100%{opacity:1}50%{opacity:.35}}
 .mapbox .ph{min-height:170px;display:grid;place-content:center;justify-items:center;gap:4px;color:var(--navy);text-align:center;padding:16px}
 .mapbox .ph b{font-size:20px;font-weight:700}
 .mapbox .zoom{position:absolute;right:10px;bottom:10px;background:var(--deep);color:#fff;font-size:13px;font-weight:700;padding:7px 12px;border-radius:99px}
@@ -160,7 +163,8 @@ nav.tabs button.on{background:var(--sun);color:var(--deep)}
 /* 지도 확대 */
 .zoomer{position:fixed;inset:0;z-index:40;background:#000;display:flex;flex-direction:column}
 .zoomer .area{flex:1;overflow:auto}
-.zoomer img{display:block}
+.zoomer img{display:block;width:100%}
+#zWrap{position:relative}
 .zoomer .zb{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#111}
 .zoomer .zb button{flex:1;height:50px;border:0;border-radius:12px;background:#333;color:#fff;font-size:20px;font-weight:700}
 .toast{position:fixed;left:50%;top:14px;transform:translate(-50%,-160px);z-index:50;background:var(--ink);color:#fff;font-weight:700;padding:12px 18px;border-radius:99px;transition:transform .3s;max-width:92vw;text-align:center}
@@ -337,7 +341,7 @@ nav.tabs button.on{background:var(--sun);color:var(--deep)}
 
 <div class="ov hide" id="ov"><div class="dlg" role="dialog" aria-modal="true" id="dlg"></div></div>
 <div class="zoomer hide" id="zoomer">
-  <div class="area" id="zArea"><img id="zImg" alt="평면도"></div>
+  <div class="area" id="zArea"><div id="zWrap"><img id="zImg" alt="부스 지도"><div class="pin hide" id="zPin"></div></div></div>
   <div class="zb"><button type="button" id="zOut" aria-label="축소">−</button><button type="button" id="zIn" aria-label="확대">+</button><button type="button" id="zClose">닫기</button></div>
 </div>
 <div class="toast" id="toast" role="status"></div>
@@ -347,9 +351,49 @@ nav.tabs button.on{background:var(--sun);color:var(--deep)}
 const API_URL = 'https://script.google.com/macros/s/AKfycbw8ML-PjPGe3OW-pl5pGXWvQuTlWZt4xQN7ZJXaArL7zU2mvXkuo4whqlp9RbCGuvG5jA/exec';
 
 /* ===== ② 평면도 이미지: images 폴더에 올린 파일 이름 (비워 두면 '준비 중') ===== */
-const MAP_IMG = { '현관 앞': '', '1층': '', '2층': '' };
-const ZONE_SUB = { '현관 앞': '야외 부스', '1층': '본관 1층', '2층': '본관 2층' };
-const ZONES = ['현관 앞', '1층', '2층'];
+const MAP_IMG = { '1층': 'images/map-1f.png', '2층': 'images/map-2f.png' };
+const ZONE_SUB = { '1층': '본관 1층 · 현관 앞 부스', '2층': '본관 2층' };
+/* 지도 그림 크기(디자인 기준 px)와 부스별 위치 [층, x, y, 너비, 높이] — 지도를 바꾸면 이 값도 함께 바꾸세요 */
+const MAP_SIZE = { '1층': [1900, 1197], '2층': [1900, 903] };
+const BOOTH_POS = {
+  E01: ['1층', 279, 761, 123, 111],
+  E02: ['1층', 402, 761, 123, 111],
+  E03: ['1층', 525, 761, 123, 111],
+  E04: ['1층', 648, 761, 122, 111],
+  E05: ['1층', 770, 761, 123, 111],
+  E06: ['1층', 1128, 761, 130, 111],
+  E07: ['1층', 1258, 761, 130, 111],
+  E08: ['1층', 1388, 761, 130, 111],
+  E09: ['1층', 1518, 761, 130, 111],
+  E10: ['1층', 1648, 761, 130, 111],
+  E11: ['1층', 1778, 761, 75, 208],
+  E12: ['1층', 893, 294, 235, 150],
+  E13: ['1층', 1488, 629, 247, 132],
+  E14: ['1층', 1735, 629, 118, 132],
+  E15: ['2층', 365, 659, 176, 114],
+  E16: ['2층', 201, 659, 164, 114],
+  E17: ['2층', 47, 659, 154, 114],
+  E18: ['2층', 893, 278, 99, 106],
+  E19: ['2층', 1246, 170, 234, 108],
+  E20: ['2층', 400, 278, 318, 106],
+  E21: ['2층', 1128, 335, 352, 110],
+  E22: ['2층', 47, 278, 353, 106],
+  E23: ['2층', 1128, 659, 86, 114],
+  X01: ['1층', 248, 170, 470, 207],
+  X02: ['1층', 248, 170, 470, 207],
+  X03: ['1층', 248, 170, 470, 207],
+  X04: ['1층', 248, 170, 470, 207],
+  X05: ['1층', 248, 170, 470, 207],
+  X06: ['1층', 248, 170, 470, 207],
+  X07: ['1층', 248, 170, 470, 207],
+  X08: ['1층', 893, 444, 235, 315],
+  X09: ['1층', 893, 444, 235, 315],
+  X10: ['1층', 370, 629, 92, 132]
+};
+const ZONES = ['1층', '2층'];
+/* 시트의 '구역' 값이 어느 층 지도에 속하는지 */
+const ZONE_OF = { '현관 앞': '1층', '1층': '1층', '2층': '2층' };
+const floorOf = b => ZONE_OF[b.zone] || b.zone;
 const KEY = 'festa2026_phone';
 const JSQR = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';
 
@@ -456,7 +500,7 @@ const kindTag = b => '<span class="kt' + (b.kind === '전시' ? ' x' : '') + '">
 function boothRow(b, v, showWhere) {
   return '<button type="button" class="row' + (b.id === hlId ? ' hl' : '') + '" data-id="' + esc(b.id) + '" id="r_' + esc(b.id) + '">' +
     '<span class="idt">' + esc(b.id) + '</span>' + kindTag(b) +
-    '<span class="tt">' + esc(b.topic) + '<small>' + esc(b.club) + (showWhere ? ' · ' + esc(b.zone) + ' · ' + esc(b.loc) : ' · ' + esc(b.loc)) + (b.active ? '' : ' · 운영 안 함') + '</small></span>' +
+    '<span class="tt">' + esc(b.topic) + '<small>' + esc(b.club) + (showWhere || b.zone === '현관 앞' ? ' · ' + esc(b.zone) + ' · ' + esc(b.loc) : ' · ' + esc(b.loc)) + (b.active ? '' : ' · 운영 안 함') + '</small></span>' +
     (v[b.id] ? '<span class="got">방문</span>' : ic('right', 'chev')) + '</button>';
 }
 function bindRows(sel) { document.querySelectorAll(sel + ' .row').forEach(r => r.onclick = () => boothDetail(r.dataset.id)); }
@@ -465,15 +509,26 @@ function renderInfo() {
   $('#zoneSeg').innerHTML = ZONES.map((z, i) => '<button type="button" class="' + (i === zone ? 'on' : '') + '" data-z="' + i + '">' + z + '</button>').join('');
   document.querySelectorAll('#zoneSeg button').forEach(b => b.onclick = () => { zone = +b.dataset.z; hlId = ''; renderInfo(); });
   const z = ZONES[zone], src = MAP_IMG[z];
-  $('#mapBox').innerHTML = src ? '<img src="' + esc(src) + '" alt="' + z + ' 평면도"><span class="zoom">눌러서 크게 보기</span>'
-    : '<span class="ph">' + ic('pin') + '<b>' + z + '</b><span>(' + ZONE_SUB[z] + ')</span><span class="muted">평면도 준비 중</span></span>';
-  $('#mapBox').setAttribute('aria-label', z + ' 평면도' + (src ? ' 크게 보기' : ''));
-  const list = cfg.booths.filter(b => b.zone === z), v = visited();
+  const ph = '<span class="ph">' + ic('pin') + '<b>' + z + '</b><span>(' + ZONE_SUB[z] + ')</span><span class="muted">평면도 준비 중</span></span>';
+  mapOk = false;
+  const pinStyle = pinCss(hlId, z);
+  $('#mapBox').innerHTML = src ? '<span class="mapwrap" style="display:block"><img src="' + esc(src) + '" alt="' + z + ' 부스 지도">' + (pinStyle ? '<span class="pin" style="' + pinStyle + '"></span>' : '') + '</span><span class="zoom">눌러서 크게 보기</span>' : ph;
+  const im = $('#mapBox img');
+  if (im) { im.onload = () => { mapOk = true; }; im.onerror = () => { mapOk = false; $('#mapBox').innerHTML = ph; }; }
+  $('#mapBox').setAttribute('aria-label', z + ' 부스 지도 크게 보기');
+  const order = { '현관 앞': 0, '1층': 1, '2층': 2 };
+  const list = cfg.booths.filter(b => floorOf(b) === z).sort((a, b) => (order[a.zone] ?? 9) - (order[b.zone] ?? 9)), v = visited();
   $('#zoneTitle').textContent = z + ' 부스 목록 (' + list.length + '곳)';
   $('#zoneList').innerHTML = list.map(b => boothRow(b, v, false)).join('') || '<p class="muted">이 구역에는 부스가 없어요.</p>';
   bindRows('#zoneList');
 }
-$('#mapBox').onclick = () => { const s = MAP_IMG[ZONES[zone]]; if (s) openZoom(s); };
+let mapOk = false;
+function pinCss(id, floor) {
+  const p = id && BOOTH_POS[id]; if (!p || p[0] !== floor) return '';
+  const [W, H] = MAP_SIZE[floor], pad = 6;
+  return 'left:' + ((p[1] - pad) / W * 100) + '%;top:' + ((p[2] - pad) / H * 100) + '%;width:' + ((p[3] + pad * 2) / W * 100) + '%;height:' + ((p[4] + pad * 2) / H * 100) + '%';
+}
+$('#mapBox').onclick = () => { const s = MAP_IMG[ZONES[zone]]; if (s && mapOk) openZoom(s, hlId); };
 
 function renderBooths() {
   const v = visited(), ne = cfg.booths.filter(b => b.kind === '체험').length;
@@ -496,8 +551,9 @@ function boothDetail(id) {
     '<p style="line-height:1.7">' + (b.desc ? esc(b.desc) : esc(b.topic) + ' 활동을 체험할 수 있어요.') + '</p>' +
     '<button type="button" class="btn g" id="dMap">' + ic('map') + '지도에서 보기</button>', d => {
       d.querySelector('#dMap').onclick = () => {
-        closeDlg(); zone = Math.max(0, ZONES.indexOf(b.zone)); hlId = b.id; renderInfo(); tab('tInfo');
-        const el = document.getElementById('r_' + b.id); if (el) setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), 80);
+        closeDlg(); zone = Math.max(0, ZONES.indexOf(floorOf(b))); hlId = b.id; renderInfo(); tab('tInfo');
+        toast(b.loc + ' 위치를 빨갛게 표시했어요');
+        setTimeout(() => $('#mapBox').scrollIntoView({ block: 'start', behavior: 'smooth' }), 80);
       };
     });
 }
@@ -580,7 +636,22 @@ function loadJsQR() {
   if (!jsqrLoading) jsqrLoading = new Promise((res, rej) => { const s = document.createElement('script'); s.src = JSQR; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
   return jsqrLoading;
 }
-function stopCam() { clearInterval(camTimer); camTimer = null; if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; } }
+/* 카메라는 한 번 켜면 잠시 살려 두고 다시 씀 → 찍을 때마다 '카메라 허용'을 묻지 않게 */
+let camRelease = null;
+const CAM_KEEP_MS = 3 * 60 * 1000;
+function camAlive() { return camStream && camStream.getVideoTracks().some(t => t.readyState === 'live'); }
+function getCam() {
+  clearTimeout(camRelease);
+  if (camAlive()) return Promise.resolve(camStream);
+  return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }).then(s => (camStream = s));
+}
+function releaseCam() { clearTimeout(camRelease); if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; } }
+function stopCam() {
+  clearInterval(camTimer); camTimer = null;
+  const v = document.getElementById('cv'); if (v) { v.pause(); v.srcObject = null; }
+  clearTimeout(camRelease); camRelease = setTimeout(releaseCam, CAM_KEEP_MS);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) { clearInterval(camTimer); camTimer = null; releaseCam(); } });
 function tokenFrom(text) {
   try { const u = new URL(text); return u.searchParams.get('b') || ''; } catch (e) { return ''; }
 }
@@ -589,9 +660,9 @@ $('#bScan').onclick = () => {
   dlg('<h3>QR 찍기</h3><p>부스나 전시물의 QR을 네모 안에 맞춰 주세요.</p><div class="cam"><video id="cv" playsinline muted></video><div class="frame"></div></div><p class="muted center" id="camMsg">카메라를 켜는 중...</p><button type="button" class="btn g" id="toCode">' + ic('keys') + '코드로 입력하기</button>', d => {
     onClose = stopCam;
     d.querySelector('#toCode').onclick = () => { closeDlg(); $('#bCode').click(); };
-    Promise.all([loadJsQR(), navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })]).then(([, stream]) => {
-      if ($('#ov').classList.contains('hide')) { stream.getTracks().forEach(t => t.stop()); return; }
-      camStream = stream; const v = $('#cv'); v.srcObject = stream; v.play();
+    Promise.all([loadJsQR(), getCam()]).then(([, stream]) => {
+      if ($('#ov').classList.contains('hide')) { stopCam(); return; }
+      const v = $('#cv'); v.srcObject = stream; v.play();
       $('#camMsg').textContent = 'QR을 비추면 자동으로 도장이 찍혀요';
       const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
       camTimer = setInterval(() => {
@@ -604,7 +675,7 @@ $('#bScan').onclick = () => {
         if (!tok) { $('#camMsg').textContent = '페스타 부스 QR이 아니에요. 다른 QR을 찍어 주세요.'; return; }
         stopCam(); closeDlg(); doStamp(tok, 'QR');
       }, 250);
-    }).catch(err => { console.error(err); stopCam(); camFallback(); });
+    }).catch(err => { console.error(err); clearInterval(camTimer); camTimer = null; releaseCam(); camFallback(); });
   });
 };
 function camFallback() {
@@ -654,8 +725,19 @@ function pinDlg(mode) {
 
 /* ---------- 지도 확대 ---------- */
 let zs = 1, lastTap = 0, pinch = null;
-function openZoom(src) { zs = 1; const img = $('#zImg'); img.onload = () => setZoom(1); img.src = src; $('#zoomer').classList.remove('hide'); }
-function setZoom(s) { zs = Math.min(5, Math.max(1, s)); $('#zImg').style.width = ($('#zArea').clientWidth * zs) + 'px'; }
+function openZoom(src, id) {
+  const img = $('#zImg'), pin = $('#zPin'), css = pinCss(id, ZONES[zone]);
+  pin.classList.toggle('hide', !css); if (css) pin.setAttribute('style', css);
+  $('#zoomer').classList.remove('hide');
+  img.onload = () => { setZoom(css ? 2.5 : 1); if (css) requestAnimationFrame(() => centerOn(pin)); };
+  img.src = src; if (img.complete && img.naturalWidth) img.onload();
+}
+function setZoom(s) { zs = Math.min(5, Math.max(1, s)); $('#zWrap').style.width = ($('#zArea').clientWidth * zs) + 'px'; }
+function centerOn(el) {
+  const a = $('#zArea'), r = el.getBoundingClientRect(), ar = a.getBoundingClientRect();
+  a.scrollLeft += (r.left + r.width / 2) - (ar.left + ar.width / 2);
+  a.scrollTop += (r.top + r.height / 2) - (ar.top + ar.height / 2);
+}
 $('#zIn').onclick = () => setZoom(zs * 1.5);
 $('#zOut').onclick = () => setZoom(zs / 1.5);
 $('#zClose').onclick = () => $('#zoomer').classList.add('hide');
